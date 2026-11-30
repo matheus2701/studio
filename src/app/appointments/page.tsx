@@ -73,9 +73,9 @@ import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
 const statusTranslations: Record<AppointmentStatus, string> = {
-  CONFIRMED: "Pendente",
-  ATTENDED: "Realizado",
-  CANCELLED: "Cancelado",
+  CONFIRMED: "Pendentes",
+  ATTENDED: "Realizados",
+  CANCELLED: "Cancelados",
 };
 
 const statusColors: Record<AppointmentStatus, string> = {
@@ -103,7 +103,7 @@ export default function AppointmentsListPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
-  const [showPast, setShowPast] = useState(false);
+  const [showPast, setShowPast] = useState(true);
   const [showExtraFilters, setShowExtraFilters] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -152,7 +152,6 @@ export default function AppointmentsListPage() {
 
   const filteredAndGroupedAppointments = useMemo(() => {
     const today = startOfDay(new Date());
-    const isCurrentMonth = selectedYear === CURRENT_YEAR && selectedMonth === getMonth(new Date());
 
     const filtered = monthlyAppointments.filter(app => {
       const appDate = parseISO(app.date);
@@ -170,28 +169,29 @@ export default function AppointmentsListPage() {
         else if (statusFilter === 'CANCELADOS') matchesStatus = app.status === 'CANCELLED';
       }
 
-      let matchesWeek = true;
-      if (selectedWeek !== "ALL") {
+      // Lógica de exclusividade: Se filtro rápido estiver ativo, ignora o filtro de semana
+      let matchesTimeInterval = true;
+      if (quickFilter !== 'ALL') {
+        if (quickFilter === 'TODAY') {
+          matchesTimeInterval = isToday(appDate);
+        } else if (quickFilter === 'TOMORROW') {
+          matchesTimeInterval = isTomorrow(appDate);
+        } else if (quickFilter === 'WEEK') {
+          const nextWeekEnd = addDays(today, 7);
+          matchesTimeInterval = isWithinInterval(appDayStart, { start: today, end: nextWeekEnd });
+        }
+      } else if (selectedWeek !== "ALL") {
         const week = weeksOfMonth[parseInt(selectedWeek)];
-        matchesWeek = isWithinInterval(appDate, { start: week.start, end: week.end });
+        matchesTimeInterval = isWithinInterval(appDate, { start: week.start, end: week.end });
       }
 
-      let matchesTimeRange = true;
-      if (!showPast && isCurrentMonth && quickFilter === 'ALL') {
-        matchesTimeRange = !isBefore(appDayStart, today);
+      // Ocultar passados se showPast for false (aplica-se a qualquer mês)
+      let isAllowedByHistory = true;
+      if (!showPast) {
+        isAllowedByHistory = !isBefore(appDayStart, today);
       }
 
-      let matchesQuickFilter = true;
-      if (quickFilter === 'TODAY') {
-        matchesQuickFilter = isToday(appDate);
-      } else if (quickFilter === 'TOMORROW') {
-        matchesQuickFilter = isTomorrow(appDate);
-      } else if (quickFilter === 'WEEK') {
-        const nextWeek = addDays(today, 7);
-        matchesQuickFilter = isWithinInterval(appDayStart, { start: today, end: nextWeek });
-      }
-
-      return matchesSearch && matchesStatus && matchesWeek && matchesTimeRange && matchesQuickFilter;
+      return matchesSearch && matchesStatus && matchesTimeInterval && isAllowedByHistory;
     });
 
     const sorted = [...filtered].sort((a, b) => {
@@ -209,7 +209,7 @@ export default function AppointmentsListPage() {
     });
 
     return groups;
-  }, [monthlyAppointments, searchTerm, statusFilter, selectedWeek, weeksOfMonth, showPast, quickFilter, selectedYear, selectedMonth]);
+  }, [monthlyAppointments, searchTerm, statusFilter, selectedWeek, weeksOfMonth, showPast, quickFilter]);
 
   const getDateLabel = (dateStr: string) => {
     if (!mounted) return dateStr;
@@ -224,7 +224,7 @@ export default function AppointmentsListPage() {
     setSelectedYear(getYear(new Date()));
     setSelectedMonth(getMonth(new Date()));
     setQuickFilter('ALL');
-    setShowPast(false);
+    setShowPast(true);
     setSelectedWeek("ALL");
   };
 
@@ -260,6 +260,7 @@ export default function AppointmentsListPage() {
             <Select value={selectedYear.toString()} onValueChange={(val) => {
               setSelectedYear(parseInt(val));
               setSelectedWeek("ALL");
+              setQuickFilter('ALL');
             }}>
               <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Ano" />
@@ -274,6 +275,7 @@ export default function AppointmentsListPage() {
             <Select value={selectedMonth.toString()} onValueChange={(val) => {
               setSelectedMonth(parseInt(val));
               setSelectedWeek("ALL");
+              setQuickFilter('ALL');
             }}>
               <SelectTrigger className="h-9 text-xs bg-background">
                 <SelectValue placeholder="Mês" />
@@ -327,7 +329,10 @@ export default function AppointmentsListPage() {
                 variant={quickFilter === 'TODAY' ? 'default' : 'outline'} 
                 size="sm" 
                 className="h-7 text-[10px] flex-1"
-                onClick={() => setQuickFilter(quickFilter === 'TODAY' ? 'ALL' : 'TODAY')}
+                onClick={() => {
+                  setQuickFilter(quickFilter === 'TODAY' ? 'ALL' : 'TODAY');
+                  setSelectedWeek("ALL");
+                }}
               >
                 Hoje
               </Button>
@@ -335,7 +340,10 @@ export default function AppointmentsListPage() {
                 variant={quickFilter === 'TOMORROW' ? 'default' : 'outline'} 
                 size="sm" 
                 className="h-7 text-[10px] flex-1"
-                onClick={() => setQuickFilter(quickFilter === 'TOMORROW' ? 'ALL' : 'TOMORROW')}
+                onClick={() => {
+                  setQuickFilter(quickFilter === 'TOMORROW' ? 'ALL' : 'TOMORROW');
+                  setSelectedWeek("ALL");
+                }}
               >
                 Amanhã
               </Button>
@@ -343,7 +351,10 @@ export default function AppointmentsListPage() {
                 variant={quickFilter === 'WEEK' ? 'default' : 'outline'} 
                 size="sm" 
                 className="h-7 text-[10px] flex-1"
-                onClick={() => setQuickFilter(quickFilter === 'WEEK' ? 'ALL' : 'WEEK')}
+                onClick={() => {
+                  setQuickFilter(quickFilter === 'WEEK' ? 'ALL' : 'WEEK');
+                  setSelectedWeek("ALL");
+                }}
               >
                 7 Dias
               </Button>
@@ -355,7 +366,10 @@ export default function AppointmentsListPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-2 border-t pt-2">
-              <Select value={selectedWeek} onValueChange={setSelectedWeek}>
+              <Select value={selectedWeek} onValueChange={(v) => {
+                setSelectedWeek(v);
+                setQuickFilter('ALL');
+              }}>
                 <SelectTrigger className="h-8 text-xs bg-background border-dashed">
                   <SelectValue placeholder="Todas as Semanas" />
                 </SelectTrigger>
